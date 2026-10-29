@@ -66,7 +66,10 @@ export function resolveProvider(value: string | undefined): Provider {
 }
 
 export const PROVIDER = resolveProvider(process.env.PI_MCP_PROVIDER);
-const TOOLS = "read,mcp";
+// pi 1.4.0 replaced the single `mcp` gateway tool with per-tool names
+// (`mcp__<server>__<tool>`), and an allowlist without those names drops every MCP
+// tool, so "read,mcp" silently left the delegate with read only. Name them.
+const TOOLS = "read,mcp__search__*,mcp__fetch__*";
 
 /** The directory holding the .mcp.json that gives pi fetch + search. */
 export const PI_WORKSPACE = resolve(import.meta.dir, "..", "pi-workspace");
@@ -138,6 +141,9 @@ export function buildPiArgs(
 		: ["--no-session"];
 	return [
 		"-p",
+		// pi 1.4.0 reads MCP servers from pi-workspace/.pi/mcp.json only in a trusted
+		// project. The workspace is ours, so trust it for this run.
+		"--approve",
 		...sessionArgs,
 		"--thinking",
 		thinking,

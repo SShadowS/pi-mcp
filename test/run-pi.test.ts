@@ -65,7 +65,7 @@ describe("buildPiArgs", () => {
 	it("leashes pi to read,mcp — never bash, write, or edit", () => {
 		const args = buildPiArgs("gpt-5.5");
 		const tools = args[args.indexOf("--tools") + 1];
-		expect(tools).toBe("read,mcp");
+		expect(tools).toBe("read,mcp__search__*,mcp__fetch__*");
 		expect(tools).not.toContain("bash");
 		expect(tools).not.toContain("write");
 		expect(tools).not.toContain("edit");
