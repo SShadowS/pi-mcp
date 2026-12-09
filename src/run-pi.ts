@@ -79,6 +79,7 @@ const TOOLS = "read,mcp";
 
 /** The directory holding the .mcp.json that gives pi fetch + search. */
 export const PI_WORKSPACE = resolve(import.meta.dir, "..", "pi-workspace");
+export const MCP_CONFIG = resolve(PI_WORKSPACE, ".mcp.json");
 
 /**
  * Session files for continuations live INSIDE the workspace, not in the user's
@@ -174,6 +175,16 @@ export function buildPiArgs(
 		model,
 		"--tools",
 		TOOLS,
+		// pi 1.5 treats the cwd's .mcp.json as an unapproved PROJECT server and
+		// silently blocks it in -p mode ("Project servers blocked: fetch, search"),
+		// leaving the delegate with no web. Naming the file explicitly loads it
+		// without approval AND replaces the global ~/.pi/agent/mcp.json, so the
+		// user's own servers (e.g. microsoft-learn) stop leaking into the delegate.
+		// The alternative, --approve --mcp-project-servers allow, unblocks the
+		// servers but keeps that leak and trusts every project-local file.
+		// Probed 2026-12-09.
+		"--mcp-config",
+		MCP_CONFIG,
 	];
 }
 

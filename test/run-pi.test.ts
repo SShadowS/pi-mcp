@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
-import { DEFAULT_TIMEOUT_MS, killTree, livePiPids, buildPiArgs, PI_WORKSPACE, SESSIONS_DIR, runPi, resolveProvider, PROVIDER } from "../src/run-pi.js";
+import { DEFAULT_TIMEOUT_MS, killTree, livePiPids, buildPiArgs, PI_WORKSPACE, SESSIONS_DIR, runPi, resolveProvider, PROVIDER, MCP_CONFIG } from "../src/run-pi.js";
 
 describe("PI_WORKSPACE — the cwd IS the MCP config", () => {
 	// pi discovers MCP servers ONLY from the .mcp.json in its working directory,
@@ -108,6 +108,12 @@ describe("buildPiArgs", () => {
 		expect(args).toContain("--no-context-files");
 	});
 
+	it("loads the workspace MCP config explicitly (pi 1.5 blocks it as a project server otherwise)", () => {
+		const args = buildPiArgs("gpt-5.5");
+		expect(args[args.indexOf("--mcp-config") + 1]).toBe(MCP_CONFIG);
+		expect(existsSync(MCP_CONFIG)).toBe(true);
+	});
+
 	it("passes the model through and argv NEVER carries the prompt", () => {
 		// The prompt travels on stdin (see runPi). On Windows the npm pi.cmd shim
 		// routes argv through cmd.exe, whose command line truncates at the first
@@ -117,7 +123,7 @@ describe("buildPiArgs", () => {
 		const args = buildPiArgs("gemini-3.1-pro-preview");
 		expect(args[args.indexOf("--model") + 1]).toBe("gemini-3.1-pro-preview");
 		const flagValues = new Set([
-			"--thinking", "--provider", "--model", "--tools", "--session-id", "--session-dir",
+			"--thinking", "--provider", "--model", "--tools", "--session-id", "--session-dir", "--mcp-config",
 		]);
 		for (let i = 0; i < args.length; i++) {
 			const isFlag = args[i].startsWith("-");
@@ -169,8 +175,9 @@ describe("prompt delivery (integration — hits the real API)", () => {
 				"Line 2 is filler to prove multiline delivery.",
 				"Line 3: reply with ONLY the marker STDIN-INTACT-31. Nothing else.",
 			].join("\n");
-			// gpt-5-mini is Copilot-only; gpt-5.5 exists on every allowed provider.
-			const model = PROVIDER === "github-copilot" ? "gpt-5-mini" : "gpt-5.5";
+			// Cheap model per provider. gpt-5-mini was retired on Copilot (400
+			// model_deprecated, 2026-12-09); Codex on a ChatGPT account refuses gpt-5.5.
+			const model = PROVIDER === "github-copilot" ? "claude-haiku-4.5" : "gpt-5.6-luna";
 			const res = await runPi(model, prompt, "off");
 			expect(res.ok).toBe(true);
 			if (res.ok) expect(res.text).toContain("STDIN-INTACT-31");
