@@ -36,12 +36,12 @@ describe("httpErrorText — a status code alone tells the delegate nothing", () 
 // No key in this file, and none needed: the mapper is pure.
 
 describe("the key never reaches git", () => {
-	// pi-workspace/.mcp.json IS committed, and MCP config supports an `env` block —
+	// pi-workspace/.pi/mcp.json IS committed, and MCP config supports an `env` block —
 	// so putting the key there would work perfectly and quietly ship a live secret
 	// to the repo. That is exactly what makes it a trap. This test is the tripwire.
-	it("pi-workspace/.mcp.json contains no key material", () => {
+	it("pi-workspace/.pi/mcp.json contains no key material", () => {
 		const cfg = readFileSync(
-			join(import.meta.dir, "..", "pi-workspace", ".mcp.json"),
+			join(import.meta.dir, "..", "pi-workspace", ".pi", "mcp.json"),
 			"utf8",
 		);
 		expect(cfg).not.toContain("SERPAPI_API_KEY");

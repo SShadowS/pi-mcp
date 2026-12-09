@@ -28,8 +28,7 @@ describe("the leash (integration — hits the real API)", () => {
 		"pi CAN read files — by ABSOLUTE path",
 		async () => {
 			// Absolute, deliberately. pi runs from pi-workspace/ (that is where its
-			// .mcp.json lives, and the cwd IS the MCP config), so a relative path
-			// resolves against the workspace and finds nothing. This is the tool's
+			// MCP config lives), so a relative path resolves against the workspace and finds nothing. This is the tool's
 			// documented contract — callers pass absolute paths — and this test is
 			// the thing that would catch it silently regressing.
 			const repoPkg = resolve(import.meta.dir, "..", "package.json").replace(

@@ -20,17 +20,12 @@ import { resolve } from "path";
  *
  * WHY pi ALWAYS RUNS FROM pi-workspace/
  * =====================================
- * pi discovers MCP servers from ONE place: the `.mcp.json` in its working
- * directory. Not its own settings file, not ~/.mcp.json — only the cwd. Verified
- * empirically: run pi in al-perf (which has a .mcp.json) and its `mcp` gateway
- * reports al-profiler's 14 tools; run it anywhere else and it reports
- * `MCP: 0/0 servers`.
+ * pi has NO built-in web access at all — no fetch, no search. Its only route
+ * out is MCP, and the MCP config that gives it fetch + search lives in the
+ * workspace at pi-workspace/.pi/mcp.json (see buildPiArgs for how each pi
+ * setup is pointed at it). Relative paths in that file resolve against the cwd.
  *
- * pi also has NO built-in web access at all — no fetch, no search. Its only route
- * out is the `mcp` tool. So pi has web access if and only if its cwd contains a
- * .mcp.json wiring up fetch and search.
- *
- * Hence pi-workspace/: a directory whose sole job is to hold that .mcp.json.
+ * Hence pi-workspace/: a directory whose sole job is to hold that config.
  * Running pi anywhere else silently costs it the web — silently, because pi
  * reports no error, it simply has no servers.
  *
@@ -75,11 +70,28 @@ export function resolveProvider(value: string | undefined): Provider {
 }
 
 export const PROVIDER = resolveProvider(process.env.PI_MCP_PROVIDER);
-const TOOLS = "read,mcp";
+// `mcp` is pi-mcp-adapter's gateway tool. Plain pi 1.8 names MCP tools
+// mcp__<server>__<tool>, and --tools without such an entry dropped them: the
+// delegate had `read` only, no web (probed 2026-12-09). Naming the two
+// servers keeps exactly their tools; bash/edit/write stay out on both setups.
+const TOOLS = "read,mcp,mcp__fetch__*,mcp__search__*";
 
-/** The directory holding the .mcp.json that gives pi fetch + search. */
+/** The directory holding the MCP config that gives pi fetch + search. */
 export const PI_WORKSPACE = resolve(import.meta.dir, "..", "pi-workspace");
-export const MCP_CONFIG = resolve(PI_WORKSPACE, ".mcp.json");
+export const MCP_CONFIG = resolve(PI_WORKSPACE, ".pi", "mcp.json");
+
+/**
+ * Whether the installed pi takes --mcp-config. Only the pi-mcp-adapter
+ * extension adds it; plain pi rejects it ("Unknown option: --mcp-config",
+ * pi 1.8.0 in a container, 2026-12-09) and every call failed. Asked once.
+ */
+export const HAS_MCP_CONFIG_FLAG = (() => {
+	try {
+		return Bun.spawnSync(["pi", "--help"]).stdout.toString().includes("--mcp-config");
+	} catch {
+		return false;
+	}
+})();
 
 /**
  * Session files for continuations live INSIDE the workspace, not in the user's
@@ -138,6 +150,7 @@ export function buildPiArgs(
 	thinking: ThinkingLevel = DEFAULT_THINKING,
 	sessionId?: string,
 	provider: AnyProvider = PROVIDER,
+	hasMcpConfigFlag: boolean = HAS_MCP_CONFIG_FLAG,
 ): string[] {
 	// MCP is stateless; this server — and pi's session files — are not. A
 	// sessionId turns the call into a resumable thread: pi persists the turns
@@ -175,16 +188,20 @@ export function buildPiArgs(
 		model,
 		"--tools",
 		TOOLS,
-		// pi 1.5 treats the cwd's .mcp.json as an unapproved PROJECT server and
-		// silently blocks it in -p mode ("Project servers blocked: fetch, search"),
-		// leaving the delegate with no web. Naming the file explicitly loads it
-		// without approval AND replaces the global ~/.pi/agent/mcp.json, so the
-		// user's own servers (e.g. microsoft-learn) stop leaking into the delegate.
-		// The alternative, --approve --mcp-project-servers allow, unblocks the
-		// servers but keeps that leak and trusts every project-local file.
-		// Probed 2026-12-09.
-		"--mcp-config",
-		MCP_CONFIG,
+		// TWO MCP STACKS, ONE CONFIG FILE (.pi/mcp.json). Probed 2026-12-09.
+		//
+		// Built-in MCP (plain pi 1.8): reads .pi/mcp.json only in a TRUSTED
+		// project, and -p mode cannot ask, so without --approve it is skipped
+		// and the delegate silently has no web. --approve is a core flag (1.5
+		// and 1.8) and trusts only pi-workspace/, a folder this repo controls.
+		"--approve",
+		// pi-mcp-adapter (installed on the dev machine) replaces built-in MCP
+		// and blocks project servers in -p mode ("Project servers blocked:
+		// fetch, search"). Naming the file loads it without approval AND
+		// replaces the global ~/.pi/agent/mcp.json, so the user's own servers
+		// (e.g. microsoft-learn) stop leaking into the delegate. Plain pi
+		// rejects the flag, so it is passed only where it exists.
+		...(hasMcpConfigFlag ? ["--mcp-config", MCP_CONFIG] : []),
 	];
 }
 

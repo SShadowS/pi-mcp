@@ -4,24 +4,21 @@ import { join } from "path";
 import { DEFAULT_TIMEOUT_MS, killTree, livePiPids, buildPiArgs, PI_WORKSPACE, SESSIONS_DIR, runPi, resolveProvider, PROVIDER, MCP_CONFIG } from "../src/run-pi.js";
 
 describe("PI_WORKSPACE — the cwd IS the MCP config", () => {
-	// pi discovers MCP servers ONLY from the .mcp.json in its working directory,
-	// and pi has no built-in web access at all. So this file existing, in this
-	// directory, is the entire reason pi can search and fetch. Run pi anywhere
-	// else and it silently loses the web — silently, because pi reports no error,
-	// it just has no servers.
-	it("the workspace has a .mcp.json wiring up fetch and search", () => {
-		const cfgPath = join(PI_WORKSPACE, ".mcp.json");
-		expect(existsSync(cfgPath)).toBe(true);
+	// pi has no built-in web access at all. This file is the entire reason pi
+	// can search and fetch; without it pi silently has no servers.
+	it("the workspace has .pi/mcp.json wiring up fetch and search", () => {
+		expect(MCP_CONFIG).toBe(join(PI_WORKSPACE, ".pi", "mcp.json"));
+		expect(existsSync(MCP_CONFIG)).toBe(true);
 
-		const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+		const cfg = JSON.parse(readFileSync(MCP_CONFIG, "utf8"));
 		expect(Object.keys(cfg.mcpServers)).toContain("fetch");
 		expect(Object.keys(cfg.mcpServers)).toContain("search");
 	});
 
 	// The file is committed, so an absolute path only works on one machine.
 	// Relative paths resolve against pi's cwd, which runPi pins to the workspace.
-	it("the workspace .mcp.json uses no absolute paths", () => {
-		const cfg = JSON.parse(readFileSync(join(PI_WORKSPACE, ".mcp.json"), "utf8"));
+	it("the workspace MCP config uses no absolute paths", () => {
+		const cfg = JSON.parse(readFileSync(MCP_CONFIG, "utf8"));
 		for (const server of Object.values(cfg.mcpServers) as { args?: string[] }[]) {
 			for (const arg of server.args ?? []) {
 				expect(arg).not.toMatch(/^([A-Za-z]:[\\/]|\/)/);
@@ -62,10 +59,11 @@ describe("buildPiArgs", () => {
 		expect(args[args.indexOf("--provider") + 1]).toBe(PROVIDER);
 	});
 
-	it("leashes pi to read,mcp — never bash, write, or edit", () => {
+	it("leashes pi to read + the fetch/search MCP tools — never bash, write, or edit", () => {
 		const args = buildPiArgs("gpt-5.5");
 		const tools = args[args.indexOf("--tools") + 1];
-		expect(tools).toBe("read,mcp");
+		// mcp = adapter gateway; mcp__<server>__* = plain pi 1.8 tool names.
+		expect(tools).toBe("read,mcp,mcp__fetch__*,mcp__search__*");
 		expect(tools).not.toContain("bash");
 		expect(tools).not.toContain("write");
 		expect(tools).not.toContain("edit");
@@ -108,10 +106,15 @@ describe("buildPiArgs", () => {
 		expect(args).toContain("--no-context-files");
 	});
 
-	it("loads the workspace MCP config explicitly (pi 1.5 blocks it as a project server otherwise)", () => {
-		const args = buildPiArgs("gpt-5.5");
-		expect(args[args.indexOf("--mcp-config") + 1]).toBe(MCP_CONFIG);
-		expect(existsSync(MCP_CONFIG)).toBe(true);
+	it("always trusts the workspace, so built-in MCP reads .pi/mcp.json in -p mode", () => {
+		expect(buildPiArgs("m", undefined, undefined, "github-copilot", false)).toContain("--approve");
+		expect(buildPiArgs("m", undefined, undefined, "github-copilot", true)).toContain("--approve");
+	});
+
+	it("passes --mcp-config only to a pi that has it (plain pi 1.8 rejects it)", () => {
+		const withAdapter = buildPiArgs("m", undefined, undefined, "github-copilot", true);
+		expect(withAdapter[withAdapter.indexOf("--mcp-config") + 1]).toBe(MCP_CONFIG);
+		expect(buildPiArgs("m", undefined, undefined, "github-copilot", false)).not.toContain("--mcp-config");
 	});
 
 	it("passes the model through and argv NEVER carries the prompt", () => {

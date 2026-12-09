@@ -31,7 +31,7 @@ import { z } from "zod";
  * Resolved against this file's own directory, NOT process.cwd(): this server is
  * spawned by pi, whose cwd is pi-workspace/, so a cwd-relative lookup would miss.
  *
- * `.env` is gitignored. Keys must NEVER go in pi-workspace/.mcp.json — that
+ * `.env` is gitignored. Keys must NEVER go in pi-workspace/.pi/mcp.json — that
  * file IS committed, and MCP config supports an `env` block, which is exactly what
  * makes it a trap: it would work perfectly and quietly put a live key in git.
  */

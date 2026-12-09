@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "fetch": {
+      "command": "uvx",
+      "args": ["mcp-server-fetch"],
+      "exposure": "direct"
+    },
+    "search": {
+      "command": "bun",
+      "args": ["run", "../src/search-server.ts"],
+      "exposure": "direct"
+    }
+  }
+}

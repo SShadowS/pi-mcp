@@ -1,2 +1,3 @@
 .sessions/
-.pi/
+.pi/*
+!.pi/mcp.json
