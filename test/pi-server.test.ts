@@ -167,20 +167,20 @@ describe("pi_models reliability annotations (BACKLOG #4)", () => {
 	it("annotates rows for models we have measured", () => {
 		const listing = [
 			"provider          model",
-			"github-copilot    gpt-5.5",
+			"github-copilot    claude-fable-5",
 			"github-copilot    gemini-3.1-pro-preview",
 			"github-copilot    some-untested-model",
 		].join("\n");
 		const out = annotateModels(listing);
-		expect(out).toContain("gpt-5.5    ←");
+		expect(out).toContain("claude-fable-5    ←");
 		expect(out).toContain("gemini-3.1-pro-preview    ←");
 		// Untested rows pass through untouched — no invented ratings.
 		expect(out).toContain("github-copilot    some-untested-model");
 		expect(out.split("\n")[3]).not.toContain("←");
 	});
 
-	it("notes exist for the three models we actually measured", () => {
-		expect(MODEL_NOTES["gpt-5.5"]).toBeTruthy();
+	it("notes exist for the measured models still listed, none for retired gpt-5.5", () => {
+		expect(MODEL_NOTES["gpt-5.5"]).toBeUndefined();
 		expect(MODEL_NOTES["gemini-3.1-pro-preview"]).toBeTruthy();
 		expect(MODEL_NOTES["claude-fable-5"]).toBeTruthy();
 	});

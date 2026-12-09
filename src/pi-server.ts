@@ -153,11 +153,11 @@ export function evidenceVerdict(e: Evidence | null): string {
 /**
  * Measured on an identical multi-step research task (read 3 files, search the
  * web, synthesize) — BACKLOG #4. Only models we have actually measured get a
- * note; inventing ratings would recreate the problem this solves.
+ * note; inventing ratings would recreate the problem this solves. A retired
+ * model's note is dropped (gpt-5.5, retired on Copilot 2026-12): pointing the
+ * caller at a model it cannot reach is worse than no note.
  */
 export const MODEL_NOTES: Record<string, string> = {
-	"gpt-5.5":
-		"RELIABLE for agentic work: did the full task at default thinking (2295 words, real file:line cites).",
 	"gemini-3.1-pro-preview":
 		"needs thinking=high (the default): at medium it answered from priors without opening a file, confidently wrong.",
 	"claude-fable-5":
@@ -169,7 +169,7 @@ export function annotateModels(listing: string): string {
 		.split("\n")
 		.map((line) => {
 			for (const [model, note] of Object.entries(MODEL_NOTES)) {
-				// Match the model as a whole token so gpt-5.5 doesn't hit gpt-5.5-mini.
+				// Match the model as a whole token so claude-fable-5 doesn't hit claude-fable-5-2.
 				if (new RegExp(`(^|\\s)${model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`).test(line)) {
 					return `${line}    ← ${note}`;
 				}
@@ -259,12 +259,12 @@ export function createPiMcpServer(): McpServer {
 		{
 			title: "Ask a non-Claude model via pi",
 			description:
-				"Delegate a question to a model from another family (GPT-5.5, Gemini 3.1 Pro, Fable 5, Opus 4.x) through pi, billed to the subscription selected by PI_MCP_PROVIDER (default GitHub Copilot; openai-codex = ChatGPT subscription). Use this when an independent, uncorrelated opinion is worth more than another Claude's — research, adversarial review, second opinions. The sub-agent can READ files, SEARCH the web, and FETCH pages; it CANNOT run a shell, write, or edit. IMPORTANT: give it ABSOLUTE paths — it runs from its own workspace, not your project directory. Pass output_file for long answers: it writes the full text to disk and returns only a preview, which keeps a multi-model fan-out from flooding your context. Call pi_models to see what is available rather than guessing a model id. Answers end with [continuation_id: ...]; pass it back as continuation_id to continue that thread with prior turns intact.",
+				"Delegate a question to a model from another family (GPT, Gemini, Grok, Fable 5) through pi, billed to the subscription selected by PI_MCP_PROVIDER (default GitHub Copilot; openai-codex = ChatGPT subscription). Use this when an independent, uncorrelated opinion is worth more than another Claude's — research, adversarial review, second opinions. The sub-agent can READ files, SEARCH the web, and FETCH pages; it CANNOT run a shell, write, or edit. IMPORTANT: give it ABSOLUTE paths — it runs from its own workspace, not your project directory. Pass output_file for long answers: it writes the full text to disk and returns only a preview, which keeps a multi-model fan-out from flooding your context. Call pi_models to see what is available rather than guessing a model id. Answers end with [continuation_id: ...]; pass it back as continuation_id to continue that thread with prior turns intact.",
 			inputSchema: {
 				model: z
 					.string()
 					.describe(
-						"Model id, e.g. gpt-5.5, gemini-3.1-pro-preview, claude-fable-5",
+						"Model id, e.g. gpt-6.2-sol, gemini-4-neon, claude-fable-5. Call pi_models for the current list.",
 					),
 				prompt: z
 					.string()

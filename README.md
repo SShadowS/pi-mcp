@@ -1,6 +1,6 @@
 # pi-mcp
 
-MCP server that lets Claude Code delegate work to non-Claude models (GPT-5.5, Gemini 3.1 Pro, and others) through [pi](https://pi.dev), billed to a flat-rate subscription.
+MCP server that lets Claude Code delegate work to non-Claude models (GPT, Gemini, Grok, and others) through [pi](https://pi.dev), billed to a flat-rate subscription.
 
 [![Bun](https://img.shields.io/badge/runtime-bun-black)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/typescript-5.6-blue)](https://typescriptlang.org)
@@ -42,7 +42,7 @@ will not.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `model` | required | Model id, for example `gpt-5.5`, `gemini-3.1-pro-preview`. Call `pi_models` rather than guessing. |
+| `model` | required | Model id, for example `gpt-6.2-sol`, `gemini-4-neon`. Call `pi_models` rather than guessing. |
 | `prompt` | required | Full prompt. Reference files by **absolute** path. |
 | `output_file` | none | Write the full answer here and return only a preview. Use for anything long. |
 | `thinking` | `high` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`. Lower values make models answer from priors instead of using tools. |
@@ -87,7 +87,7 @@ From Claude Code, once registered:
 ```
 pi_models()
 pi_ask({
-  model: "gpt-5.5",
+  model: "gpt-6.2-sol",
   prompt: "Review U:/Git/myrepo/src/parser.ts for off-by-one errors.",
   output_file: "U:/tmp/gpt-review.md"
 })
@@ -136,7 +136,7 @@ Claude Code
 pi-server.ts            pi_ask / pi_models / pi_cleanup
   |
   v  spawn, cwd = pi-workspace/, --tools read,mcp, prompt on stdin
-pi (sub-agent, GPT-5.5 / Gemini / ...)
+pi (sub-agent, GPT / Gemini / ...)
   |-- read              absolute paths only
   |-- mcp -> fetch      uvx mcp-server-fetch
   |-- mcp -> search     search-server.ts (Serper / SerpAPI)
