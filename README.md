@@ -122,7 +122,7 @@ Model ids differ per provider, so call `pi_models` after switching. `openai-code
 | Config | Consumer | Contains |
 |--------|----------|----------|
 | Claude Code MCP settings | **Claude Code** | the `pi` server |
-| `pi-workspace/.mcp.json` | **pi** | `fetch`, `search` |
+| `pi-workspace/.pi/mcp.json` | **pi** | `fetch`, `search` |
 
 `fetch` and `search` must **never** go in a project's `.mcp.json`. Claude Code
 reads those, and Claude already has `WebSearch` and `WebFetch`.
@@ -144,10 +144,15 @@ pi (sub-agent, GPT / Gemini / ...)
 
 ### Why pi always runs in `pi-workspace/`
 
-pi discovers MCP servers from exactly **one** place: the `.mcp.json` in its
-**working directory**. Not its own settings file, not `~/.mcp.json`. And pi has
-**no built-in web access**, only an `mcp` gateway tool. So pi can reach the web
-if and only if its cwd holds a `.mcp.json` wiring one up.
+pi has **no built-in web access**, only MCP. Its `fetch` and `search` servers
+are configured in `pi-workspace/.pi/mcp.json`, and the relative paths in that
+file resolve against the working directory. Two pi setups read it differently,
+and `runPi` covers both:
+
+| pi setup | How it gets the config |
+|----------|------------------------|
+| Plain pi (built-in MCP, e.g. pi 1.8) | Reads `.pi/mcp.json` only in a trusted project. `-p` mode cannot ask, so `runPi` passes `--approve`. |
+| With the `pi-mcp-adapter` extension | Blocks project servers in `-p` mode. `runPi` passes `--mcp-config <file>`, but only when `pi --help` lists that flag; plain pi rejects it. |
 
 `runPi` always spawns pi in `pi-workspace/`. Run it anywhere else and it
 **silently** loses the web: pi reports no error, it simply has no servers.
@@ -197,7 +202,7 @@ prove nothing about a security boundary.
 | `src/pi-server.ts` | MCP server: `pi_ask`, `pi_models`, `pi_cleanup`, evidence contract |
 | `src/run-pi.ts` | Spawns pi in the workspace, provider pinning, process-tree tracking |
 | `src/search-server.ts` | Search MCP server used by pi (Serper / SerpAPI) |
-| `pi-workspace/.mcp.json` | MCP servers pi sees: `fetch`, `search` |
+| `pi-workspace/.pi/mcp.json` | MCP servers pi sees: `fetch`, `search` |
 | `test/leash.test.ts` | Live probe that the sub-agent cannot run a shell or write |
 | `.env.example` | Template for search API keys |
 | `BACKLOG.md` | Open issues and deferred work |
