@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { formatAskResult, cleanupLivePi, EVIDENCE_CONTRACT, evidenceVerdict, extractEvidence, annotateModels, MODEL_NOTES, snapshotSources, changedSources } from "../src/pi-server.js";
-import { livePiPids } from "../src/run-pi.js";
+import { formatAskResult, cleanupLivePi, EVIDENCE_CONTRACT, evidenceVerdict, extractEvidence, annotateModels, MODEL_NOTES, snapshotSources, changedSources, providerOrder, runWithFailover } from "../src/pi-server.js";
+import { type AnyProvider, livePiPids, PROVIDER } from "../src/run-pi.js";
 
 describe("stale-code detection — edits to src/ must not go unnoticed", () => {
 	it("reports modified, added, and removed .ts files, and ignores the rest", () => {
@@ -183,5 +183,54 @@ describe("pi_models reliability annotations (BACKLOG #4)", () => {
 		expect(MODEL_NOTES["gpt-5.5"]).toBeTruthy();
 		expect(MODEL_NOTES["gemini-3.1-pro-preview"]).toBeTruthy();
 		expect(MODEL_NOTES["claude-fable-5"]).toBeTruthy();
+	});
+});
+
+describe("provider failover", () => {
+	const other = PROVIDER === "github-copilot" ? "openai-codex" : "github-copilot";
+	const listing = `provider  model  context\n${other}  shared-m  1M\n${PROVIDER}  shared-m  1M\n${other}  only-other  1M\nopenrouter  vendor/shared-m  1M\ngoogle  shared-m  1M`;
+	const at = (provider: AnyProvider, model = "shared-m") => ({ provider, model });
+
+	it("auto without billing: default provider first, only subscriptions that list the model", () => {
+		expect(providerOrder("shared-m", listing, "auto")).toEqual([at(PROVIDER), at(other)]);
+		expect(providerOrder("only-other", listing, "auto")).toEqual([at(other, "only-other")]);
+		expect(providerOrder("nowhere", listing, "auto")).toEqual([at(PROVIDER, "nowhere")]);
+	});
+
+	it("auto with billing: billed providers come last, with their own model ids", () => {
+		expect(providerOrder("shared-m", listing, "auto", true)).toEqual([
+			at(PROVIDER),
+			at(other),
+			at("google"),
+			at("openrouter", "vendor/shared-m"),
+		]);
+	});
+
+	it("a pinned billed provider is refused without allow_billing", () => {
+		expect(() => providerOrder("shared-m", listing, "google")).toThrow(/allow_billing/);
+		expect(providerOrder("shared-m", listing, "openrouter", true)).toEqual([at("openrouter", "vendor/shared-m")]);
+	});
+
+	it("a pinned subscription provider is used as-is", () => {
+		expect(providerOrder("shared-m", listing, other)).toEqual([at(other)]);
+	});
+
+	it("moves on after a failure and reports it", async () => {
+		const r = await runWithFailover([at(PROVIDER), at(other)], async ({ provider }) =>
+			provider === PROVIDER ? { ok: false, error: "quota exceeded" } : { ok: true, text: "hi" },
+		);
+		expect(r.res).toEqual({ ok: true, text: "hi" });
+		expect(r.provider).toBe(other);
+		expect(r.failures).toEqual([`${PROVIDER}: quota exceeded`]);
+	});
+
+	it("does not retry a timeout", async () => {
+		const tried: string[] = [];
+		const r = await runWithFailover([at(PROVIDER), at(other)], async ({ provider }) => {
+			tried.push(provider);
+			return { ok: false, error: "timed out", timedOut: true };
+		});
+		expect(tried).toEqual([PROVIDER]);
+		expect(r.res.ok).toBe(false);
 	});
 });

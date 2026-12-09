@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { mkdirSync, readdirSync, statSync, writeFileSync } from "fs";
 import { dirname, join, resolve } from "path";
 import { z } from "zod";
-import { type PiResult, PROVIDER, runPi, type ThinkingLevel, killTree, livePiPids } from "./run-pi.js";
+import { type AnyProvider, BILLED_PROVIDERS, type PiResult, PROVIDER, runPi, SUBSCRIPTION_PROVIDERS, killTree, livePiPids } from "./run-pi.js";
 
 const PREVIEW_CHARS = 400;
 
@@ -179,6 +179,78 @@ export function annotateModels(listing: string): string {
 		.join("\n");
 }
 
+/** Raw `pi --list-models` stdout, or "" if pi failed. */
+async function piListModels(): Promise<string> {
+	const proc = Bun.spawn(["pi", "--list-models"], { stdout: "pipe", stderr: "pipe" });
+	const [stdout, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+	return exitCode === 0 ? stdout.trim() : "";
+}
+
+// ponytail: cached for the server's lifetime; /mcp reconnect picks up new models.
+let modelListing: Promise<string> | undefined;
+
+export type Route = { provider: AnyProvider; model: string };
+
+/**
+ * The provider's own id for `model`: an exact match, or a namespaced one
+ * (openrouter lists gemini-4-neon as google/gemini-4-neon). Exported for testing.
+ */
+export function modelIdOn(provider: string, model: string, listing: string): string | undefined {
+	for (const line of listing.split("\n")) {
+		const [p, m] = line.trim().split(/\s+/);
+		if (p === provider && (m === model || m?.endsWith(`/${model}`))) return m;
+	}
+	return undefined;
+}
+
+/**
+ * Which provider/model routes to try, in order. Exported for testing.
+ * Pinned: that provider alone, refused if billed and billing was not allowed.
+ * "auto": PROVIDER, then the other subscriptions, then (only with allowBilling)
+ * the billed providers, keeping those whose listing has the model. If none do,
+ * try PROVIDER alone and let pi's own error explain.
+ */
+export function providerOrder(
+	model: string,
+	listing: string,
+	requested: AnyProvider | "auto",
+	allowBilling = false,
+): Route[] {
+	const billed = (BILLED_PROVIDERS as readonly string[]).includes(requested);
+	if (billed && !allowBilling)
+		throw new Error(`${requested} bills per token; pass allow_billing: true to use it.`);
+	if (requested !== "auto") return [{ provider: requested, model: modelIdOn(requested, model, listing) ?? model }];
+	const candidates: AnyProvider[] = [
+		PROVIDER,
+		...SUBSCRIPTION_PROVIDERS.filter((p) => p !== PROVIDER),
+		...(allowBilling ? BILLED_PROVIDERS : []),
+	];
+	const order = candidates.flatMap((provider) => {
+		const id = modelIdOn(provider, model, listing);
+		return id ? [{ provider, model: id }] : [];
+	});
+	return order.length ? order : [{ provider: PROVIDER, model }];
+}
+
+/**
+ * Try each route until one answers. pi gives no way to ask "how much usage
+ * is left", so auto means fail over: any failure moves on, except a timeout:
+ * a wedged 20-minute run is not a quota error and retrying it doubles the wait.
+ * Exported for testing.
+ */
+export async function runWithFailover(
+	order: Route[],
+	run: (r: Route) => Promise<PiResult>,
+): Promise<{ res: PiResult; provider: AnyProvider; failures: string[] }> {
+	const failures: string[] = [];
+	for (const route of order) {
+		const res = await run(route);
+		if (res.ok || res.timedOut || route === order.at(-1)) return { res, provider: route.provider, failures };
+		failures.push(`${route.provider}: ${res.error}`);
+	}
+	throw new Error("unreachable: empty provider order");
+}
+
 export function createPiMcpServer(): McpServer {
 	const server = new McpServer({ name: "pi", version: "0.1.0" });
 
@@ -223,18 +295,43 @@ export function createPiMcpServer(): McpServer {
 					.describe(
 						"Default true. Appends a contract forcing the delegate to declare which files it read and searches it made; the answer is prefixed with a verdict. An answer with 0 files and 0 searches is flagged as prior-derived — the silent failure mode this exists to catch. Set false only for questions where reading nothing is expected.",
 					),
+				provider: z
+					.enum(["auto", ...SUBSCRIPTION_PROVIDERS, ...BILLED_PROVIDERS])
+					.optional()
+					.describe(
+						`Which provider serves the call. Default 'auto': try ${PROVIDER} first, then every other subscription provider that lists this model, moving on when one fails (e.g. out of usage). Name a provider to pin it. ${BILLED_PROVIDERS.join(" and ")} bill per token and need allow_billing.`,
+					),
+				allow_billing: z
+					.boolean()
+					.optional()
+					.describe(
+						`Default false. true allows the pay-per-token providers (${BILLED_PROVIDERS.join(", ")}): pinned, or as the LAST resort in 'auto' after every subscription failed. This spends real money; set it only when the user has asked for it.`,
+					),
 			},
 		},
-		warnIfStale(async ({ model, prompt, output_file, thinking, continuation_id, require_evidence }) => {
+		warnIfStale(async ({ model, prompt, output_file, thinking, continuation_id, require_evidence, provider, allow_billing }) => {
 			const sessionId = continuation_id ?? crypto.randomUUID();
 			const wantEvidence = require_evidence !== false;
 			const fullPrompt = wantEvidence ? prompt + EVIDENCE_CONTRACT : prompt;
-			const res = await runPi(model, fullPrompt, thinking, undefined, sessionId);
+			const requested = provider ?? "auto";
+			let order: Route[];
+			try {
+				order = providerOrder(model, await (modelListing ??= piListModels()), requested, allow_billing === true);
+			} catch (err) {
+				return { content: [{ type: "text" as const, text: `pi_ask refused: ${(err as Error).message}` }] };
+			}
+			const { res, provider: used, failures } = await runWithFailover(order, (r) =>
+				runPi(r.model, fullPrompt, thinking, undefined, sessionId, r.provider),
+			);
+			// Say when failover happened; silent fallback would hide a dead subscription.
+			const note = failures.length
+				? `[served by ${used} after: ${failures.join(" | ")}]\n\n`
+				: "";
 
 			if (!res.ok || !wantEvidence) {
 				return {
 					content: [
-						{ type: "text" as const, text: formatAskResult(res, output_file, sessionId) },
+						{ type: "text" as const, text: note + formatAskResult(res, output_file, sessionId) },
 					],
 				};
 			}
@@ -243,7 +340,7 @@ export function createPiMcpServer(): McpServer {
 			const verdict = evidenceVerdict(evidence);
 			const formatted = formatAskResult({ ok: true, text: body }, output_file, sessionId);
 			return {
-				content: [{ type: "text" as const, text: `${verdict}\n\n${formatted}` }],
+				content: [{ type: "text" as const, text: `${note}${verdict}\n\n${formatted}` }],
 			};
 		}),
 	);
@@ -274,7 +371,7 @@ export function createPiMcpServer(): McpServer {
 		{
 			title: "List models pi can reach",
 			description:
-				"List models available through pi. Defaults to the provider pi_ask actually uses (PI_MCP_PROVIDER, default github-copilot). Pass all=true to see every provider pi knows about (~350 rows), but note pi_ask cannot reach them.",
+				"List models available through pi. Defaults to the subscription providers pi_ask can use (a model on several of them can fail over with provider='auto'). Pass all=true to see every provider pi knows about (~350 rows), but note pi_ask cannot reach the others.",
 			inputSchema: {
 				all: z
 					.boolean()
@@ -314,7 +411,7 @@ export function createPiMcpServer(): McpServer {
 				const text = all
 					? stdout.trim()
 					: lines
-							.filter((l, i) => i === 0 || l.startsWith(PROVIDER))
+							.filter((l, i) => i === 0 || SUBSCRIPTION_PROVIDERS.some((p) => l.startsWith(`${p} `)))
 							.join("\n");
 
 				return { content: [{ type: "text" as const, text: annotateModels(text) }] };

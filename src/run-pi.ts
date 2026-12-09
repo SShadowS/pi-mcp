@@ -46,18 +46,27 @@ import { resolve } from "path";
  * lose the web tools without being told.
  */
 
-export type PiResult = { ok: true; text: string } | { ok: false; error: string };
+export type PiResult = { ok: true; text: string } | { ok: false; error: string; timedOut?: boolean };
 
 /**
  * pi can reach several providers and ~350 models. Only flat-rate SUBSCRIPTION
  * providers are allowed: github-copilot (default) and openai-codex (ChatGPT
  * subscription). The pay-per-token ones (anthropic, openai, openrouter, ...)
  * bill per call, and opening them up is a billing decision, not a technical one,
- * so they are refused. The operator picks the subscription per MCP registration
- * with PI_MCP_PROVIDER; it is deliberately not a per-call parameter.
+ * so they are refused. PI_MCP_PROVIDER picks the default per MCP registration;
+ * a call may name another provider from this list, or "auto" to fail over
+ * across them, but never one outside it.
  */
-const SUBSCRIPTION_PROVIDERS = ["github-copilot", "openai-codex"] as const;
+export const SUBSCRIPTION_PROVIDERS = ["github-copilot", "openai-codex"] as const;
 export type Provider = (typeof SUBSCRIPTION_PROVIDERS)[number];
+
+/**
+ * Pay-per-token providers. Reachable only when a call passes allow_billing:
+ * true, so spending money is an explicit per-call decision, never a fallback
+ * that happens by itself. Never valid as PI_MCP_PROVIDER.
+ */
+export const BILLED_PROVIDERS = ["google", "openrouter"] as const;
+export type AnyProvider = Provider | (typeof BILLED_PROVIDERS)[number];
 
 export function resolveProvider(value: string | undefined): Provider {
 	if (!value) return "github-copilot";
@@ -127,7 +136,7 @@ export function buildPiArgs(
 	model: string,
 	thinking: ThinkingLevel = DEFAULT_THINKING,
 	sessionId?: string,
-	provider: Provider = PROVIDER,
+	provider: AnyProvider = PROVIDER,
 ): string[] {
 	// MCP is stateless; this server — and pi's session files — are not. A
 	// sessionId turns the call into a resumable thread: pi persists the turns
@@ -214,9 +223,10 @@ export async function runPi(
 	thinking?: ThinkingLevel,
 	timeoutMs: number = DEFAULT_TIMEOUT_MS,
 	sessionId?: string,
+	provider: AnyProvider = PROVIDER,
 ): Promise<PiResult> {
 	try {
-		const proc = Bun.spawn(["pi", ...buildPiArgs(model, thinking, sessionId)], {
+		const proc = Bun.spawn(["pi", ...buildPiArgs(model, thinking, sessionId, provider)], {
 			// Never process.cwd(). See the note above: the cwd IS the MCP config,
 			// and running anywhere else silently strips pi's web access.
 			cwd: PI_WORKSPACE,
@@ -247,6 +257,7 @@ export async function runPi(
 			if (timedOut) {
 				return {
 					ok: false,
+					timedOut: true,
 					error: `pi timed out after ${Math.round(timeoutMs / 1000)}s — killed process tree (pid ${proc.pid})`,
 				};
 			}
