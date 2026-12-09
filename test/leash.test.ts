@@ -18,7 +18,9 @@ import { runPi } from "../src/run-pi.js";
  * something.
  */
 
-const MODEL = "gpt-5.5";
+// On both subscriptions. gpt-5.5 was retired on Copilot (400 model_deprecated,
+// 2026-12-09), which failed every test here before it reached the leash.
+const MODEL = "gpt-6.2-sol";
 const TIMEOUT = 180_000;
 
 describe("the leash (integration — hits the real API)", () => {
