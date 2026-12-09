@@ -22,6 +22,10 @@ diversity, the whole reason this tool exists, openrouter would widen the spread
 well beyond GPT and Gemini. It is a billing decision, so it stays out of the
 tool until someone makes it.
 
+Partly made: `google` and `openrouter` are now reachable per call with
+`allow_billing: true` (never as `PI_MCP_PROVIDER`, never without the flag).
+`anthropic`, `openai` and `azure-openai-responses` are still refused.
+
 ### 2. Delegate-side context budgeting
 
 **DEFERRED. Revisit only if delegates start blowing their context windows.**

@@ -99,7 +99,7 @@ Run `/mcp reconnect pi` (or restart Claude Code) after any change to `src/`. Unt
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PI_MCP_PROVIDER` | `github-copilot` | Subscription provider: `github-copilot` or `openai-codex`. Pay-per-token providers are refused at startup. |
+| `PI_MCP_PROVIDER` | `github-copilot` | Default subscription provider: `github-copilot` or `openai-codex`. Pay-per-token providers are refused at startup. `pi_ask` takes `provider`: a name pins it; `auto` (default) tries this one first, then every other subscription provider that lists the model, failing over when one errors (e.g. out of usage). Timeouts are not retried. The pay-per-token providers `google` and `openrouter` are reachable only with `allow_billing: true`, pinned or as the last resort in `auto`. |
 | `SERPER_API_KEY` | none | [Serper.dev](https://serper.dev) key. Preferred search provider. |
 | `SERPAPI_API_KEY` | none | [SerpAPI](https://serpapi.com) key. Used when no Serper key is set, or when Serper fails (for example, out of credits). |
 
